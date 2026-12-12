@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: read
 
 jobs:
@@ -57,3 +57,14 @@ jobs:
         with:
           name: OneOS-fork-debug-apk
           path: app-src/app-android/app/build/outputs/apk/full/debug/*.apk
+      - name: Publish the APK as a release download (easy to get on a phone)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fork-app-${{ github.run_number }}
+          name: OneOS app (27.0.1 kernel fix) build ${{ github.run_number }}
+          body: |
+            The OneOS app with the iOS 27.0.1 kernel fix (app-patches/). Debug-signed: uninstall the official OneOS
+            app first; /data/local/tmp/oneios (image, runtime, settings) stays. Built from ${{ github.sha }}.
+            Not phone-tested yet.
+          files: app-src/app-android/app/build/outputs/apk/full/debug/*.apk
+          make_latest: true
