@@ -1,0 +1,42 @@
+name: Fork app APK (27.0.1 kernel fix)
+
+# Builds the OneOS app (the app/ submodule, akshaynexus/OneOS branch oneios) with this fork's patches in
+# app-patches/ applied, and uploads the full debug APK. The patch makes Make iOS image and Update the kernel name a
+# 24A446 (iOS 27.0.1) set's own kernel (runtime kernel/24A446/xnu.macho) instead of the runtime's default (24B156 since
+# v0.1.7x), so a 27.0.1 image gets the matching native-cellular baseband kernel.
+
+on:
+  push:
+    branches: [main]
+    paths: ['app-patches/**', '.github/workflows/fork-app-apk.yml']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the app (OneOS, branch oneios)
+        run: git clone --depth 1 -b oneios https://github.com/akshaynexus/OneOS app-src
+      - name: Apply this fork's patches
+        working-directory: app-src
+        run: |
+          for p in ../app-patches/*.patch; do
+            echo "applying $p"
+            git apply --3way "$p" || git apply --reject --whitespace=nowarn "$p"
+          done
+          git diff --stat
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the full debug APK
+        working-directory: app-src/app-android
+        run: ./gradlew --no-daemon assembleFullDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OneOS-fork-debug-apk
+          path: app-src/app-android/app/build/outputs/apk/full/debug/*.apk

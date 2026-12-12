@@ -1,0 +1,65 @@
+From a0a6c62784936af0632db78177032834a2e59757 Mon Sep 17 00:00:00 2001
+From: Alotananah2 <Alotananah2@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 16:41:09 +0300
+Subject: [PATCH] Kernel for iOS 27.0.1 sets: name it instead of taking the
+ runtime's default
+
+Since OneiOS v0.1.7x the runtime's default kernel is 24B156's (iOS 27.2.1), with 24A446's at
+kernel/24A446/xnu.macho. Make iOS image left a 24A446 set's xnu to the tool's default, and
+stagedKernel fell back to kernel/xnu.macho when the app had no record of the runtime, so a
+27.0.1 image got 27.2.1's kernel and never the matching native-cellular baseband kernel.
+
+- OneiosMakeImage: name the set's own kernel whenever the runtime lists it.
+- OneiosJob.stagedKernel: without a record, 24A446 takes kernel/24A446/xnu.macho when the
+  default is another build's.
+- A GitHub Actions workflow that builds the full debug APK.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01QFLE3p495qTe2hz5mQYv3w
+---
+ .../full/kotlin/com/fahadali/oneos/session/OneiosJob.kt  | 9 ++++++++-
+ .../com/fahadali/oneos/core/root/OneiosMakeImage.kt      | 6 +++++-
+ 2 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/app-android/app/src/full/kotlin/com/fahadali/oneos/session/OneiosJob.kt b/app-android/app/src/full/kotlin/com/fahadali/oneos/session/OneiosJob.kt
+index 7760103..59ac61b 100644
+--- a/app-android/app/src/full/kotlin/com/fahadali/oneos/session/OneiosJob.kt
++++ b/app-android/app/src/full/kotlin/com/fahadali/oneos/session/OneiosJob.kt
+@@ -351,9 +351,16 @@ object OneiosJob : BackgroundJob<OneiosJob.State>(State(), "oneos-oneios") {
+         if (rec != null && rec.matches(st.runtime?.version) && rec.kernelBuildId == runtimeKernel.buildId) {
+             rec.kernelFor(kernelBuild)?.let { return it }
+         }
+-        if (kernelBuild in runtimeKernel.buildId || (kernelBuild == OneiosImageChoice.IOS_27.build && rec?.kernels.isNullOrEmpty())) {
++        if (kernelBuild in runtimeKernel.buildId) {
+             return OneiosStaged.Kernel(kernelBuild, rec?.kernelPath ?: "kernel/xnu.macho", runtimeKernel.buildId)
+         }
++        // The runtime's default kernel is another build's (24B156's since OneiOS v0.1.7x) and the app has no record of
++        // the runtime (reinstalled, or staged by a PC): the package keeps each other build's kernel at
++        // kernel/<BUILD>/xnu.macho (OneOS interface.md, "another iOS build's kernel"), so name that one rather than the
++        // default, which would pair 24B156's xnu with 24A446's kexts.
++        if (kernelBuild == OneiosImageChoice.IOS_27.build || rec?.kernels.isNullOrEmpty()) {
++            return OneiosStaged.Kernel(kernelBuild, "kernel/$kernelBuild/xnu.macho", runtimeKernel.buildId)
++        }
+         return null
+     }
+ 
+diff --git a/app-android/core/root/src/main/kotlin/com/fahadali/oneos/core/root/OneiosMakeImage.kt b/app-android/core/root/src/main/kotlin/com/fahadali/oneos/core/root/OneiosMakeImage.kt
+index 0a3f3a0..d44fde0 100644
+--- a/app-android/core/root/src/main/kotlin/com/fahadali/oneos/core/root/OneiosMakeImage.kt
++++ b/app-android/core/root/src/main/kotlin/com/fahadali/oneos/core/root/OneiosMakeImage.kt
+@@ -195,7 +195,11 @@ class OneiosMakeImage(
+         // 5. The image set, made by the tool.
+         if (io.stopped) return cancelled(OneiosTool.Cmd.MAKE_IMAGE)
+         io.phase(Phase.BUILD)
+-        val xnu = if (image.usesDefaultKernel) null else io.kernelPath(st, image.kernelBuild) ?: return noBuildKernel(st.runtime?.version)
++        // Name the set's own kernel whenever the runtime lists it: since OneiOS v0.1.7x the runtime's default kernel is
++        // 24B156's, so a 24A446 (iOS 27.0.1) set left to the tool's default got 24B156's xnu.macho. Only a runtime
++        // without `kernels[]` (one kernel, 24A446's) still falls back to the default.
++        val xnu = io.kernelPath(st, image.kernelBuild)
++            ?: if (image.usesDefaultKernel) null else return noBuildKernel(st.runtime?.version)
+         val (cmd, keys) = OneiosTool.makeImageRequest(stage, image.profile, xnu, "runtime/${kb.path}")
+         val made = io.tool(cmd, keys)
+         if (made.end != OneiosToolFlow.End.OK) {
+-- 
+2.43.0
+
