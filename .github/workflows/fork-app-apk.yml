@@ -38,6 +38,9 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > app-src/app-android/local.properties
       - uses: gradle/actions/setup-gradle@v4
+      - name: Build the guest manager APK (the app embeds it)
+        working-directory: app-src
+        run: sh scripts/build-guest-manager.sh --debug
       - name: Build the full debug APK
         working-directory: app-src/app-android
         run: ./gradlew --no-daemon assembleFullDebug
