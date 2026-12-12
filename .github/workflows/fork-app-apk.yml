@@ -11,10 +11,19 @@ on:
     paths: ['app-patches/**', '.github/workflows/fork-app-apk.yml']
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: read
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # The app's One UI / SESL libraries are on GitHub Packages (tribalfs), which needs a token even to read.
+      # A repository secret GH_PACKAGES_TOKEN (a classic token with read:packages) wins; else the run's own token.
+      GH_PACKAGES_USER: ${{ github.actor }}
+      GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN || github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Get the app (OneOS, branch oneios)
