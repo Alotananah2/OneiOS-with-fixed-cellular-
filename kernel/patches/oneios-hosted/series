@@ -755,8 +755,8 @@
 0131-cellular-messages-migration.patch
 # Exact RB_HALT in the final hosted VFS sweep may retain its verified read-only root until the host exits.
 0132-verified-root-poweroff.patch
-# 0133 (fork, 2026-12-13): native cellular's baseband firmware. With oneios-bbfw=<boot manifest hash> in the boot
+# 0134 (fork, 2026-12-13): native cellular's baseband firmware. With oneios-bbfw=<boot manifest hash> in the boot
 # arguments, the boot addon's "bbfw/<name>/<file>" entries are written once into the Data store's
 # /private/var/oneios/preboot/<hash>/usr/local/standalone/firmware/Baseband (shown at /private/preboot by 0004), where
 # ABM looks before it boots the baseband; the main installer skips them. Off without the boot argument.
-0133-baseband-firmware-addon.patch
+0134-baseband-firmware-addon.patch

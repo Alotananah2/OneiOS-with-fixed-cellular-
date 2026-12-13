@@ -1,7 +1,7 @@
 name: Fork kernel 24A446 (baseband firmware)
 
 # Builds the hosted kernel for iOS 27.0.1 (24A446) from this branch (kernel/patches/oneios-hosted/series, which adds
-# 0133-baseband-firmware-addon.patch) and publishes xnu.macho and its build record. The phone prelinks it with Apple's
+# 0134-baseband-firmware-addon.patch) and publishes xnu.macho and its build record. The phone prelinks it with Apple's
 # kernelcache itself (the OneOS app's kernel update), so no Apple file passes through this workflow.
 
 on:
@@ -53,13 +53,14 @@ jobs:
       - name: Build the hosted kernel (24A446)
         env:
           HOSTED_OUT: fork
+          GITHUB_TOKEN: ${{ github.token }}
           ONEIOS_OS_PROFILE: ios-27.0.1-24A446
         run: |
           set -o pipefail
           bash kernel/build-hosted.sh 2>&1 | tee build.log
           ls -l out/kernel/current-hosted-fork/
           sha256sum out/kernel/current-hosted-fork/xnu.macho
-          strings out/kernel/current-hosted-fork/xnu.macho | grep -c 'oneios-bbfw' || { echo "0133 is not in the kernel"; exit 1; }
+          strings out/kernel/current-hosted-fork/xnu.macho | grep -c 'oneios-bbfw' || { echo "0134 is not in the kernel"; exit 1; }
       - name: Build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -70,10 +71,10 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: fork-kernel-24A446-${{ github.run_number }}
-          name: Kernel 24A446 with baseband firmware (0133) build ${{ github.run_number }}
+          name: Kernel 24A446 with baseband firmware (0134) build ${{ github.run_number }}
           body: |
             Hosted XNU for iOS 27.0.1 (24A446) from ${{ github.sha }}: the v0.1.83 series plus
-            0133-baseband-firmware-addon.patch. Replace runtime/kernel/24A446/xnu.macho (and xnu.macho.build.json) and
+            0134-baseband-firmware-addon.patch. Replace runtime/kernel/24A446/xnu.macho (and xnu.macho.build.json) and
             let the phone prelink it. Built on Linux with stock clang; not phone-tested yet.
           files: |
             out/kernel/current-hosted-fork/xnu.macho

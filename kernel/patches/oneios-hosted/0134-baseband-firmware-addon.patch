@@ -7,7 +7,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  #endif
 +#if XNU_HOSTED
 +/*
-+ * 0133: the baseband firmware for native cellular. ABM (CommCenter) refuses to boot the baseband unless Apple's firmware
++ * 0134: the baseband firmware for native cellular. ABM (CommCenter) refuses to boot the baseband unless Apple's firmware
 + * folder exists under /private/preboot/<boot manifest hash>/usr/local/standalone/firmware/Baseband/<name> (the bbfw's
 + * files, as a restore leaves them). /private/preboot is a read-only union over the Data store's /private/var/oneios/preboot
 + * (0004), so the files go there. They come from the boot addon as entries "bbfw/<name>/<file>" (the main installer skips
@@ -157,7 +157,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  		snprintf(path, sizeof(path), "/private/var/ngpu/%s", name);
  #if XNU_HOSTED
  		const int service = !strncmp(name, "oneios/", 7);       /* 0121 */
-+		if (!strncmp(name, "bbfw/", 5)) {                         /* 0133: oneios_bbfw_install writes these */
++		if (!strncmp(name, "bbfw/", 5)) {                         /* 0134: oneios_bbfw_install writes these */
 +			at += (packed + 7) & ~7ULL;
 +			continue;
 +		}
@@ -169,7 +169,7 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  #if XNU_HOSTED
  	oneios_service_addon_mount(p, scratch);       /* 0121: existing Data, only OneiOS-owned service directories */
  	oneios_disable_allowed(p, scratch);           /* 0098: before the daemons mount below */
-+	oneios_bbfw_install();                        /* 0133: after the addon install, before launchd */
++	oneios_bbfw_install();                        /* 0134: after the addon install, before launchd */
  #endif
  	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
  	static const char daemons_source[] = "/private/var/ngpu/daemons", daemons_point[] = "/System/Library/LaunchDaemons";
