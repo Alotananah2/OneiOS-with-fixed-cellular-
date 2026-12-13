@@ -1,0 +1,174 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -8620,6 +8620,151 @@
+ 	return 0;
+ }
+ #endif
++#if XNU_HOSTED
++/*
++ * 0133: the baseband firmware for native cellular. ABM (CommCenter) refuses to boot the baseband unless Apple's firmware
++ * folder exists under /private/preboot/<boot manifest hash>/usr/local/standalone/firmware/Baseband/<name> (the bbfw's
++ * files, as a restore leaves them). /private/preboot is a read-only union over the Data store's /private/var/oneios/preboot
++ * (0004), so the files go there. They come from the boot addon as entries "bbfw/<name>/<file>" (the main installer skips
++ * them) and only when oneios-bbfw=<the hash, hex> is in the boot arguments. A file already there with the same size and
++ * mode is left alone, so only the first boot writes them. The driver drops whatever ABM sends (sendImage), so nothing is
++ * flashed to Samsung's modem. Never fatal: the result is one line.
++ */
++static volatile int oneios_bbfw_written = 0, oneios_bbfw_same = 0, oneios_bbfw_failed = 0, oneios_bbfw_error = 0;
++static int
++oneios_bbfw_leaf_ok(const char *leaf)
++{
++	const char *part = leaf;
++	if (!*leaf) {
++		return 0;
++	}
++	for (const char *c = leaf;; ++c) {
++		if (*c != '/' && *c != 0) {
++			if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '-' ||
++			    *c == '_' || *c == '.')) {
++				return 0;
++			}
++			continue;
++		}
++		if (c == part || part[0] == '.') {
++			return 0;
++		}
++		if (*c == 0) {
++			return 1;
++		}
++		part = c + 1;
++	}
++}
++static int
++oneios_bbfw_parents(char *path, size_t from, vfs_context_t ctx)
++{
++	int oneios_kern_mkdir(const char *path, int mode, vfs_context_t ctx);
++	for (size_t i = from; path[i]; ++i) {
++		if (path[i] != '/') {
++			continue;
++		}
++		path[i] = 0;
++		int error = oneios_kern_mkdir(path, 0755, ctx);
++		path[i] = '/';
++		if (error && error != EEXIST) {
++			return error;
++		}
++	}
++	return 0;
++}
++static void
++oneios_bbfw_install(void)
++{
++	char hash[112];
++	memset(hash, 0, sizeof(hash));
++	if (!PE_parse_boot_argn("oneios-bbfw", hash, sizeof(hash) - 1)) {
++		return;
++	}
++	size_t length = strnlen(hash, sizeof(hash));
++	for (size_t i = 0; i < length; i++) {
++		const char c = hash[i];
++		if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'))) {
++			length = 0;
++		}
++	}
++	if (length < 16 || length > 100) {
++		printf("oneios-bbfw: the boot argument is not a hex hash of 16-100 digits: nothing written\n");
++		return;
++	}
++	const uint8_t *addon = NULL;
++	uint64_t bytes = 0;
++	if (native_gpu_addon_files <= 0 || native_gpu_addon_error == EINVAL || !native_ram_block_gpu_addon ||
++	    !native_ram_block_gpu_addon(&addon, &bytes) || bytes < 24 || memcmp(addon, "NGPUADD2", 8)) {
++		printf("oneios-bbfw: no valid boot addon in this boot: nothing written\n");
++		return;
++	}
++	uint32_t count = 0;
++	memcpy(&count, addon + 8, 4);
++	vfs_context_t ctx = vfs_context_current();
++	static char path[384];
++	int entries = 0;
++	uint64_t at = 24;
++	for (uint32_t i = 0; i < count && bytes - at >= 24; ++i) {
++		uint32_t name_bytes = 0, mode = 0;
++		uint64_t size = 0, packed = 0;
++		memcpy(&name_bytes, addon + at, 4);
++		memcpy(&mode, addon + at + 4, 4);
++		memcpy(&size, addon + at + 8, 8);
++		memcpy(&packed, addon + at + 16, 8);
++		at += 24;
++		const char *name = (const char *)(addon + at);
++		at += (name_bytes + 7) & ~7ULL;
++		const uint64_t data_at = at;
++		at += (packed + 7) & ~7ULL;
++		if (strncmp(name, "bbfw/", 5)) {
++			continue;
++		}
++		entries++;
++		if (!oneios_bbfw_leaf_ok(name + 5) || (mode != 0644 && mode != 0755)) {
++			oneios_bbfw_failed++;
++			oneios_bbfw_error = EINVAL;
++			continue;
++		}
++		snprintf(path, sizeof(path), "/private/var/oneios/preboot/%s/usr/local/standalone/firmware/Baseband/%s", hash, name + 5);
++		vnode_t vp = NULLVP;
++		if (!vnode_lookup(path, VNODE_LOOKUP_NOFOLLOW, &vp, ctx)) {
++			struct vnode_attr va;
++			VATTR_INIT(&va);
++			VATTR_WANTED(&va, va_data_size);
++			VATTR_WANTED(&va, va_mode);
++			const int same = vnode_isreg(vp) && !vnode_getattr(vp, &va, ctx) && va.va_data_size == size &&
++			    (va.va_mode & 07777) == mode;
++			vnode_put(vp);
++			if (same) {
++				oneios_bbfw_same++;
++				continue;
++			}
++		}
++		uint8_t *data = kalloc_data(size ? size : 1, Z_WAITOK);
++		int error = data ? native_gpu_addon_inflate(addon + data_at, packed, data, size) : ENOMEM;
++		if (!error) {
++			error = oneios_bbfw_parents(path, sizeof("/private/var/oneios") - 1, ctx);
++		}
++		if (!error) {
++			error = native_gpu_addon_write(path, data, size, mode, ctx);
++		}
++		if (data) {
++			kfree_data(data, size ? size : 1);
++		}
++		if (error < 0) {
++			oneios_bbfw_same++;
++		} else if (error) {
++			oneios_bbfw_failed++;
++			oneios_bbfw_error = error;
++		} else {
++			oneios_bbfw_written++;
++		}
++	}
++	printf("oneios-bbfw: %d entries for /private/preboot/%s/usr/local/standalone/firmware/Baseband: %d written, %d already "
++	    "there, %d failed (error %d)\n", entries, hash, oneios_bbfw_written, oneios_bbfw_same, oneios_bbfw_failed,
++	    oneios_bbfw_error);
++}
++#endif
+ static void
+ native_gpu_addon_install(proc_t p, user_addr_t scratch)
+ {
+@@ -8663,6 +8800,10 @@
+ 		snprintf(path, sizeof(path), "/private/var/ngpu/%s", name);
+ #if XNU_HOSTED
+ 		const int service = !strncmp(name, "oneios/", 7);       /* 0121 */
++		if (!strncmp(name, "bbfw/", 5)) {                         /* 0133: oneios_bbfw_install writes these */
++			at += (packed + 7) & ~7ULL;
++			continue;
++		}
+ #endif
+ 		uint8_t *data = kalloc_data(size ? size : 1, Z_WAITOK);
+ 		int error = data ? native_gpu_addon_inflate(addon + at, packed, data, size) : ENOMEM;
+@@ -10561,6 +10702,7 @@
+ 	native_gpu_addon_install(p, scratch);
+ #if XNU_HOSTED
+ 	oneios_disable_allowed(p, scratch);           /* 0098: before the daemons mount below */
++	oneios_bbfw_install();                        /* 0133: after the addon install, before launchd */
+ #endif
+ 	static const char extensions_source[] = "/private/var/ngpu/addons", extensions_point[] = "/System/Library/Extensions";
+ 	static const char daemons_source[] = "/private/var/ngpu/daemons", daemons_point[] = "/System/Library/LaunchDaemons";

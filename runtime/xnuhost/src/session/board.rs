@@ -340,7 +340,7 @@ impl Session {
             || {
                 // The image set is opened further down; the runtime's addon is taken only for the set's build.
                 let early_build = ImageSet::load(&config.image).ok().flatten().map(|s| s.build);
-                let addon = sidecar(&config.kernel, "gpuaddon", 64 << 20)
+                let addon = sidecar(&config.kernel, "gpuaddon", 512 << 20)
                     .map(|blob| crate::addon::Addon { blob, cdhashes: Vec::new() })
                     .or_else(|| crate::addon::runtime_addon(&config.runtime, early_build.as_deref()));
                 let found = gpu3d_amdgpu::plugin_in_addon(addon.as_ref().map(|a| a.blob.as_slice()), None);
@@ -756,7 +756,7 @@ impl Session {
                 || {
                     // the layout's read when it made one (an amdgpu host), else now
                     let addon = addon_read.take().unwrap_or_else(|| {
-                        sidecar(&kernel, "gpuaddon", 64 << 20)
+                        sidecar(&kernel, "gpuaddon", 512 << 20)
                             .map(|blob| crate::addon::Addon { blob, cdhashes: Vec::new() })
                             .or_else(|| crate::addon::runtime_addon(&config.runtime, build.as_deref()))
                     });
@@ -1092,7 +1092,7 @@ impl Session {
         // read once: the GPU's choice may have read it already (an amdgpu host)
         let addon = match addon_read.take() {
             Some(addon) => addon,
-            None => sidecar(&config.kernel, "gpuaddon", 64 << 20)
+            None => sidecar(&config.kernel, "gpuaddon", 512 << 20)
                 .map(|blob| crate::addon::Addon { blob, cdhashes: Vec::new() })
                 .or_else(|| {
                     crate::addon::runtime_addon(&config.runtime, self.image_set.as_ref().map(|s| s.build.as_str()))

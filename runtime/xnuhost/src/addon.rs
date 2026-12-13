@@ -133,7 +133,7 @@ pub fn runtime_addon(runtime: &str, build: Option<&str>) -> Option<Addon> {
 }
 
 fn addon_at(path: &str, build: Option<&str>) -> Option<Addon> {
-    let blob = crate::session::read_file(path, 64 << 20)?;
+    let blob = crate::session::read_file(path, 512 << 20)?;
     // The loader checks the same magic and total: "NGPUADD2" and a total that is the file's length (ios addon writes
     // 24 + the body). A cut or padded file is refused here, where the log can name the runtime.
     if blob.len() < 24 || blob.get(..8) != Some(b"NGPUADD2".as_slice()) || le::u64(&blob, 16) != blob.len() as u64 {

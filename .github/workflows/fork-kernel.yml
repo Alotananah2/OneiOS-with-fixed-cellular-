@@ -1,0 +1,68 @@
+name: Fork kernel 24A446 (baseband firmware)
+
+# Builds the hosted kernel for iOS 27.0.1 (24A446) from this branch (kernel/patches/oneios-hosted/series, which adds
+# 0133-baseband-firmware-addon.patch) and publishes xnu.macho and its build record. The phone prelinks it with Apple's
+# kernelcache itself (the OneOS app's kernel update), so no Apple file passes through this workflow.
+
+on:
+  push:
+    branches: [cellular-hwmodel]
+    paths: ['kernel/**', 'drivers/**', '.github/workflows/fork-kernel.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lld llvm git make cmake ninja-build python3 flex bison m4 autoconf automake \
+            pkg-config bubblewrap libncurses-dev libdispatch-dev libblocksruntime-dev libbsd-dev uuid-dev libssl-dev
+          wget -q https://apt.llvm.org/llvm.sh && chmod +x llvm.sh
+          v=""
+          for try in 23 22 21; do if sudo ./llvm.sh $try; then v=$try; break; fi; done
+          test -n "$v"
+          for t in clang clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-strip llvm-as llvm-ranlib; do
+            [ -x /usr/bin/$t-$v ] && sudo ln -sf /usr/bin/$t-$v /usr/local/bin/$t
+          done
+          clang --version
+          # bubblewrap needs unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          nproc; df -h .
+      - name: References
+        run: sh scripts/setup/get-references.sh
+      - name: Build the hosted kernel (24A446)
+        env:
+          HOSTED_OUT: fork
+          ONEIOS_OS_PROFILE: ios-27.0.1-24A446
+        run: |
+          set -o pipefail
+          bash kernel/build-hosted.sh 2>&1 | tee build.log
+          ls -l out/kernel/current-hosted-fork/
+          sha256sum out/kernel/current-hosted-fork/xnu.macho
+          strings out/kernel/current-hosted-fork/xnu.macho | grep -c 'oneios-bbfw' || { echo "0133 is not in the kernel"; exit 1; }
+      - name: Build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-build-log
+          path: build.log
+          if-no-files-found: ignore
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fork-kernel-24A446-${{ github.run_number }}
+          name: Kernel 24A446 with baseband firmware (0133) build ${{ github.run_number }}
+          body: |
+            Hosted XNU for iOS 27.0.1 (24A446) from ${{ github.sha }}: the v0.1.83 series plus
+            0133-baseband-firmware-addon.patch. Replace runtime/kernel/24A446/xnu.macho (and xnu.macho.build.json) and
+            let the phone prelink it. Built on Linux with stock clang; not phone-tested yet.
+          files: |
+            out/kernel/current-hosted-fork/xnu.macho
+            out/kernel/current-hosted-fork/xnu.macho.build.json
+          make_latest: false
