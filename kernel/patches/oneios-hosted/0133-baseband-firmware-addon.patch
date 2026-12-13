@@ -164,9 +164,10 @@ diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
  #endif
  		uint8_t *data = kalloc_data(size ? size : 1, Z_WAITOK);
  		int error = data ? native_gpu_addon_inflate(addon + at, packed, data, size) : ENOMEM;
-@@ -10561,6 +10702,7 @@
+@@ -10561,7 +10702,8 @@
  	native_gpu_addon_install(p, scratch);
  #if XNU_HOSTED
+ 	oneios_service_addon_mount(p, scratch);       /* 0121: existing Data, only OneiOS-owned service directories */
  	oneios_disable_allowed(p, scratch);           /* 0098: before the daemons mount below */
 +	oneios_bbfw_install();                        /* 0133: after the addon install, before launchd */
  #endif
