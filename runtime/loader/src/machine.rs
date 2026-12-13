@@ -786,6 +786,18 @@ impl Machine {
                 root.put_str("target-type", t);
             }
         }
+        // Native cellular: CommCenter's TelephonyCapabilitiesGetHardwareModel parses MobileGestalt's HWModelStr, which is
+        // the root compatible's first entry. "oneios,xnuhost" has no digit, so TelephonyUtilParseHardwareModel aborted
+        // ("stripLongPrefix: received string parameter with no suffix (non-numeric) characters"), no CommandDriver dylib
+        // loaded and CommCenter fell back to NoBBRadioModule (S25 Ultra, 24A446, 2026-12-13, with unique-model V54AP and
+        // ONEIOSV54AP alike). Put the unique model (camera-model=, default ONEIOSV54AP: parses as V 54 AP) first then.
+        if self.native_cellular && compatible.is_empty() {
+            let m = self.unique_model.as_deref().unwrap_or(CAMERA_MODEL);
+            if !m.is_empty() && m.len() < 32 && m.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                compatible.extend_from_slice(m.as_bytes());
+                compatible.push(0);
+            }
+        }
         compatible.extend_from_slice(b"oneios,xnuhost\0");
         root.put("compatible", compatible);
         // The serial number Settings shows (xnuhost: an iOS 16.5 image set's, or identity-serial=; a made-up value, never
@@ -1579,5 +1591,23 @@ mod production_fuses_tests {
         let mut bad_reg = base_machine();
         bad_reg.regulatory_model_number = Some("Z9999".into());
         assert!(bad_reg.tree().is_err());
+    }
+
+    #[test]
+    fn native_cellular_puts_a_parsable_hardware_model_first_in_compatible() {
+        let first = |t: &Node| {
+            let v = &t.get("compatible").unwrap().value;
+            String::from_utf8(xh_core::text::until_nul(v).to_vec()).unwrap()
+        };
+        let mut m = base_machine();
+        assert_eq!(first(&m.tree().unwrap()), "oneios,xnuhost");
+        m.native_cellular = true;
+        assert_eq!(first(&m.tree().unwrap()), CAMERA_MODEL);
+        let v = m.tree().unwrap().get("compatible").unwrap().value.clone();
+        assert!(v.ends_with(b"oneios,xnuhost\0"));
+        m.unique_model = Some("V54AP".into());
+        assert_eq!(first(&m.tree().unwrap()), "V54AP");
+        m.unique_model = Some("bad,name".into());
+        assert_eq!(first(&m.tree().unwrap()), "oneios,xnuhost");
     }
 }
