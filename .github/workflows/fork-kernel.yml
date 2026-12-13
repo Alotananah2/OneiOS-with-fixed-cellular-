@@ -23,7 +23,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y lld llvm git make cmake ninja-build python3 flex bison m4 autoconf automake \
-            pkg-config bubblewrap libncurses-dev libdispatch-dev libblocksruntime-dev libbsd-dev uuid-dev libssl-dev
+            pkg-config bubblewrap libncurses-dev libblocksruntime-dev libbsd-dev uuid-dev libssl-dev
           wget -q https://apt.llvm.org/llvm.sh && chmod +x llvm.sh
           v=""
           for try in 23 22 21; do if sudo ./llvm.sh $try; then v=$try; break; fi; done
@@ -32,6 +32,13 @@ jobs:
             [ -x /usr/bin/$t-$v ] && sudo ln -sf /usr/bin/$t-$v /usr/local/bin/$t
           done
           clang --version
+          # libdispatch with BlocksRuntime: not packaged for Ubuntu 24.04, so built from Apple's corelibs source.
+          git clone -q --depth 1 https://github.com/swiftlang/swift-corelibs-libdispatch.git /tmp/libdispatch
+          cmake -S /tmp/libdispatch -B /tmp/libdispatch/build -G Ninja -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+          ninja -C /tmp/libdispatch/build
+          sudo ninja -C /tmp/libdispatch/build install
+          sudo ldconfig
           # bubblewrap needs unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor).
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           nproc; df -h .
