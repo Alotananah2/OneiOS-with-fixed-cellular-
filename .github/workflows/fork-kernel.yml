@@ -39,6 +39,12 @@ jobs:
           ninja -C /tmp/libdispatch/build
           sudo ninja -C /tmp/libdispatch/build install
           sudo ldconfig
+          # bubblewrap >= 0.11 (--overlay-src); Ubuntu 24.04 ships 0.9.
+          sudo apt-get install -y libcap-dev meson
+          git clone -q --depth 1 --branch v0.11.0 https://github.com/containers/bubblewrap.git /tmp/bwrap
+          meson setup /tmp/bwrap/build /tmp/bwrap --prefix=/usr/local -Dman=disabled -Dtests=false
+          ninja -C /tmp/bwrap/build && sudo ninja -C /tmp/bwrap/build install
+          hash -r; bwrap --version
           # bubblewrap needs unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor).
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           nproc; df -h .
