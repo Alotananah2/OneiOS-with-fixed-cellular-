@@ -24,7 +24,7 @@ jobs:
           ndk-version: r28c
           add-to-path: false
       - name: Rust target
-        run: rustup target add aarch64-linux-android
+        run: rustup target add aarch64-linux-android aarch64-unknown-none
       - name: Build xnuhost (static, aarch64-linux-android)
         working-directory: runtime
         env:
