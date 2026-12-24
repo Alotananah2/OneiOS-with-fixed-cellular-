@@ -94,6 +94,9 @@ void br_pdn_net_restore(struct br_pdn_net *net) {
 #define qmi_wds_start_network fake_start
 #define qmi_wds_get_current_settings fake_settings
 #define qmi_wds_stop_network fake_stop
+static char fallback_file[] = "/tmp/pdn-cell-apn-XXXXXX";
+#define FALLBACK_PATHS fallback_file
+#define FALLBACK_SETTLE 0
 #include "../baseband/pdn.c"
 
 static void discard(void *ctx, const uint8_t *f, size_t n) { (void)ctx; (void)f; (void)n; }
@@ -143,6 +146,29 @@ static void test_interfaces(void) {
     assert(!br_pdn_guest_start(p) && restores == 2);
     br_pdn_destroy(p);
     assert(stops == 1 && restores == 2);
+}
+
+// No attach indication and no guest request: the configured APN alone must start the host call.
+static void test_fallback(void) {
+    int fd = mkstemp(fallback_file);
+    assert(fd >= 0 && write(fd, "broadband\n", 10) == 10 && !close(fd));
+    unsigned applied = applies, started = starts, stopped = stops;
+    br_pdn *p = br_pdn_create("/mock", true, true, 0);
+    assert(p);
+    wait_for(&applies, applied + 1);
+    assert(subscription == 0 && starts == started + 1);
+    br_pdn_destroy(p);
+    assert(stops == stopped + 1);
+    // Data off: a configured APN must not start anything until data comes on.
+    p = br_pdn_create("/mock", true, false, 0);
+    assert(p);
+    pthread_mutex_lock(&p->mu);
+    assert(!wanted(p));
+    pthread_mutex_unlock(&p->mu);
+    br_pdn_configure(p, true, true, 1);
+    wait_for(&applies, applied + 2);
+    br_pdn_destroy(p);
+    assert(!unlink(fallback_file));
 }
 
 static void test_selection(void) {
@@ -238,5 +264,6 @@ int main(void) {
     test_interfaces();
     test_selection();
     test_preemption();
+    test_fallback();
     puts("PDN session tests passed");
 }

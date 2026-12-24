@@ -15,9 +15,19 @@
 #include <time.h>
 
 enum { PDN_MUX_ID = QMUX_DATA_MUX_BASE + 1, APN_SIZE = 101, ATTEMPTS = 3 };
+// The configured APN is known before the radio registers: let it settle, then retry sooner than an attach APN.
+#ifndef FALLBACK_SETTLE
+#define FALLBACK_SETTLE 10
+#endif
+#ifndef FALLBACK_PATHS
+#define FALLBACK_PATHS "/data/local/tmp/oneios/config/cell-apn", "/data/config/cell-apn", \
+                       "/data/local/tmp/oneios/local/tmp/oneios/config/cell-apn"
+#endif
+enum { FALLBACK_RETRY = 15, FALLBACK_ATTEMPTS = 6 };
 struct attach {
     int sub;
     bool sole;
+    bool configured; // from config/cell-apn, not from the modem
     char apn[APN_SIZE];
 };
 
@@ -72,8 +82,7 @@ static const struct attach *wanted(const br_pdn *p) {
 
 // One line "cell-apn" (e.g. "pps"): the host bearer APN for SIM 1. The session may see the store as /data.
 static void load_fallback(struct attach *a) {
-    static const char *const paths[] = {"/data/local/tmp/oneios/config/cell-apn", "/data/config/cell-apn",
-                                        "/data/local/tmp/oneios/local/tmp/oneios/config/cell-apn"};
+    static const char *const paths[] = {FALLBACK_PATHS};
     for (size_t i = 0; i < sizeof paths / sizeof *paths; i++) {
         FILE *f = fopen(paths[i], "re");
         if (!f) continue;
@@ -84,6 +93,7 @@ static void load_fallback(struct attach *a) {
                 memcpy(a->apn, line, sizeof a->apn);
                 a->sub = 0;
                 a->sole = true;
+                a->configured = true;
             }
         }
         fclose(f);
@@ -125,8 +135,10 @@ static bool usable_ip(const qmi_wds_settings *s) {
 }
 
 static void host_call(br_pdn *p, uint64_t epoch, const struct attach *a) {
-    for (unsigned attempt = 1; attempt <= ATTEMPTS; ++attempt) {
-        if (cancelled(p, epoch, attempt == 1 ? 0 : 60)) return;
+    const unsigned attempts = a->configured ? FALLBACK_ATTEMPTS : ATTEMPTS;
+    const int settle = a->configured ? FALLBACK_SETTLE : 0, retry = a->configured ? FALLBACK_RETRY : 60;
+    for (unsigned attempt = 1; attempt <= attempts; ++attempt) {
+        if (cancelled(p, epoch, attempt == 1 ? settle : retry)) return;
         uint16_t err = 0;
         int rc = 0;
         qmi_transport *t = qmi_qrtr_open();
@@ -214,6 +226,8 @@ br_pdn *br_pdn_create(const char *scratch, bool radio, bool enabled, unsigned sl
     p->slot = slot;
     p->scratch = strdup(scratch);
     load_fallback(&p->fallback);
+    // The worker sleeps until the epoch moves; no attach indication will ever move it for a configured APN.
+    if (p->fallback.apn[0]) p->epoch = 1;
     if (!p->scratch || pthread_mutex_init(&p->mu, NULL)) goto fail;
     pthread_condattr_t attr;
     if (pthread_condattr_init(&attr)) goto mutex;

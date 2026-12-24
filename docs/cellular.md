@@ -679,6 +679,13 @@ leave it off. Set `ONEIOS_S25_PDN=0` before launching xnuhost to keep the
 native modem bridge without this fallback. An environment override cannot
 opt another phone in.
 
+If neither the modem nor CommCenter names an APN, put it on one line in
+`/data/local/tmp/oneios/config/cell-apn`, for example `pps`. The bridge uses it
+for the primary subscription in slot 1. It waits 10 seconds for registration,
+then makes up to six attempts 15 seconds apart. An attach APN takes priority.
+Removing the file turns this off. The log line is
+`pdn: session created, fallback APN`. Host-tested only, not booted.
+
 **Subscription and ownership**
 
 - The backend worker owns one PDN per session generation. Both guest QMUX
