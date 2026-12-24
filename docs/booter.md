@@ -2795,11 +2795,6 @@ out of ordinary shared-buffer allocations. Entry generation and port checks
 still guard reclamation. Exhaustion still triggers an immediate synchronous
 scan, and startup falls back to inline collection if thread creation fails.
 
-The loader reserves nearby atomic and RCpc2 stubs after mapping every Mach-O segment.
-It serializes publication with page replacement and fork so a child inherits both the branch
-and its target. Only equivalent loader rewrites survive shared-cache reuse. Guest writes
-still force a remap. The commpage uses the cached `hw.ncpu` count so forked launchers do
-not reenter bionic stdio to open `/sys/devices/system/cpu/possible`.
 With the rootless bootstrap enabled, xnuhost maintains the package app mounts for the current takeover.
 A guest root process can send a single bundle basename through `/dev/oneios-appmount`. xnuhost opens
 the bundle under the pinned package directory and mounts it read-only at the corresponding
