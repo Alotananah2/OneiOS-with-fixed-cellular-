@@ -29,6 +29,7 @@ struct br_pdn {
     char *scratch;
     unsigned slot;
     struct attach by_slot[2];
+    struct attach fallback; // config/cell-apn: used only when the guest never names an attach APN
     bool radio, enabled, guest, stopping, busy, release_failed;
     uint64_t epoch;
 };
@@ -61,11 +62,29 @@ static const struct attach *wanted(const br_pdn *p) {
     if (!p->enabled || !p->radio || p->stopping || p->guest || p->release_failed) return NULL;
     if (p->slot) {
         const struct attach *a = &p->by_slot[p->slot - 1];
-        return a->apn[0] ? a : NULL;
+        return a->apn[0] ? a : (p->fallback.apn[0] ? &p->fallback : NULL);
     }
     for (unsigned i = 0; i < 2; i++)
         if (p->by_slot[i].sole && p->by_slot[i].apn[0]) return &p->by_slot[i];
-    return NULL;
+    // A guest whose data bring-up the modem rejects never names an APN: fall back to the configured one.
+    return p->fallback.apn[0] ? &p->fallback : NULL;
+}
+
+// One line in /data/local/tmp/oneios/config/cell-apn (e.g. "pps"): the host bearer APN for SIM 1.
+static void load_fallback(struct attach *a) {
+    FILE *f = fopen("/data/local/tmp/oneios/config/cell-apn", "re");
+    if (!f) return;
+    char line[APN_SIZE] = {0};
+    if (fgets(line, sizeof line, f)) {
+        line[strcspn(line, " \t\r\n")] = 0;
+        if (line[0]) {
+            memcpy(a->apn, line, sizeof a->apn);
+            a->sub = 0;
+            a->sole = true;
+            fprintf(stderr, "pdn: fallback APN %s from config\n", a->apn);
+        }
+    }
+    fclose(f);
 }
 
 static void advance(br_pdn *p) {
@@ -186,6 +205,7 @@ br_pdn *br_pdn_create(const char *scratch, bool radio, bool enabled, unsigned sl
     p->enabled = enabled;
     p->slot = slot;
     p->scratch = strdup(scratch);
+    load_fallback(&p->fallback);
     if (!p->scratch || pthread_mutex_init(&p->mu, NULL)) goto fail;
     pthread_condattr_t attr;
     if (pthread_condattr_init(&attr)) goto mutex;
