@@ -62,7 +62,7 @@ static const struct attach *wanted(const br_pdn *p) {
     if (!p->enabled || !p->radio || p->stopping || p->guest || p->release_failed) return NULL;
     if (p->slot) {
         const struct attach *a = &p->by_slot[p->slot - 1];
-        return a->apn[0] ? a : (p->fallback.apn[0] ? &p->fallback : NULL);
+        return a->apn[0] ? a : (p->slot == 1 && p->fallback.apn[0] ? &p->fallback : NULL);
     }
     for (unsigned i = 0; i < 2; i++)
         if (p->by_slot[i].sole && p->by_slot[i].apn[0]) return &p->by_slot[i];
@@ -70,21 +70,29 @@ static const struct attach *wanted(const br_pdn *p) {
     return p->fallback.apn[0] ? &p->fallback : NULL;
 }
 
-// One line in /data/local/tmp/oneios/config/cell-apn (e.g. "pps"): the host bearer APN for SIM 1.
+// One line "cell-apn" (e.g. "pps"): the host bearer APN for SIM 1. The session may see the store as /data.
 static void load_fallback(struct attach *a) {
-    FILE *f = fopen("/data/local/tmp/oneios/config/cell-apn", "re");
-    if (!f) return;
-    char line[APN_SIZE] = {0};
-    if (fgets(line, sizeof line, f)) {
-        line[strcspn(line, " \t\r\n")] = 0;
-        if (line[0]) {
-            memcpy(a->apn, line, sizeof a->apn);
-            a->sub = 0;
-            a->sole = true;
-            fprintf(stderr, "pdn: fallback APN %s from config\n", a->apn);
+    static const char *const paths[] = {"/data/local/tmp/oneios/config/cell-apn", "/data/config/cell-apn",
+                                        "/data/local/tmp/oneios/local/tmp/oneios/config/cell-apn"};
+    for (size_t i = 0; i < sizeof paths / sizeof *paths; i++) {
+        FILE *f = fopen(paths[i], "re");
+        if (!f) continue;
+        char line[APN_SIZE] = {0};
+        if (fgets(line, sizeof line, f)) {
+            line[strcspn(line, " \t\r\n")] = 0;
+            if (line[0]) {
+                memcpy(a->apn, line, sizeof a->apn);
+                a->sub = 0;
+                a->sole = true;
+            }
+        }
+        fclose(f);
+        if (a->apn[0]) {
+            fprintf(stderr, "pdn: session created, fallback APN %s from %s\n", a->apn, paths[i]);
+            return;
         }
     }
-    fclose(f);
+    fprintf(stderr, "pdn: session created, no cell-apn file (errno %d)\n", errno);
 }
 
 static void advance(br_pdn *p) {
